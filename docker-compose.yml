@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SMOG_MODE: ${SMOG_MODE:-demo}
+      OPENAQ_API_KEY: ${OPENAQ_API_KEY:-}
+      SMOG_HUMIDITY_CORRECTION: ${SMOG_HUMIDITY_CORRECTION:-raw}
+    volumes:
+      - state:/app/state  # база и модели переживают перезапуск
+    restart: unless-stopped
+
+volumes:
+  state:

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ауа — прогноз смога в Алматы по районам</title>
+    <meta name="description" content="Прогноз загрязнения воздуха PM2.5 по районам Алматы на 48 часов: когда проветривать и когда выходить на улицу." />
+    <meta name="theme-color" content="#0b1423" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="app">
+      <div class="stage">
+        <div id="map" class="map" aria-label="Карта районов Алматы"></div>
+        <div class="overlay">
+          <header class="masthead">
+            <div class="brand">
+              <h1>Ауа</h1>
+              <p>Прогноз смога в Алматы по районам на двое суток</p>
+            </div>
+            <p id="demo-badge" class="demo-badge" hidden>Демо-данные: симуляция, не реальные измерения</p>
+            <button id="about-open" class="text-button" type="button">Насколько точен прогноз</button>
+          </header>
+          <p id="narrative" class="narrative">Загружаю прогноз…</p>
+          <nav id="ranking" class="ranking" aria-label="Районы"></nav>
+        </div>
+      </div>
+      <section id="timeline" class="timeline" aria-label="Шкала времени"></section>
+      <aside id="panel" class="panel" aria-label="Выбранный район"></aside>
+
+      <div id="error" class="error" role="alert" hidden>
+        <h2>Не удалось загрузить прогноз</h2>
+        <p class="error__detail"></p>
+        <p>Проверьте, что сервер запущен: <code>python -m smog serve</code>. Для демо-данных сначала выполните <code>python -m smog demo</code>.</p>
+      </div>
+    </div>
+    <dialog id="about" class="dialog" aria-label="Насколько точен прогноз"></dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,350 @@
+/* Ауа — ночь над котловиной: индиго, снег на вершинах и янтарная дымка смога. */
+
+:root {
+  color-scheme: dark;
+  --night: #0b1423;   /* фон и подложка карты */
+  --slope: #131e31;   /* поверхность панели */
+  --ridge: #2a354a;   /* линии сетки и разделители */
+  --frost: #99a9be;   /* второстепенный текст */
+  --snow: #ebf1f7;    /* основной текст */
+  --haze: #f3ae51;    /* прогноз и выделение — ступень «очень вредно» шкалы */
+
+  --font: "Geologica Variable", "Geologica", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sharp: "SHRP" 100;  /* острые грани — для заголовков, как гребни хребта */
+  --soft: "SHRP" 0;
+
+  --panel-w: 400px;
+  --left-w: 440px;
+  --gap: 24px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+/* атрибут hidden должен побеждать display: flex/grid из классов */
+[hidden] { display: none !important; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  background: var(--night);
+  color: var(--snow);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.5;
+  font-variation-settings: var(--soft);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, p { margin: 0; }
+button { font: inherit; color: inherit; }
+a { color: var(--snow); text-underline-offset: 3px; }
+code { font-family: ui-monospace, monospace; font-size: 0.9em; color: var(--snow); }
+
+:focus-visible { outline: 2px solid var(--snow); outline-offset: 2px; border-radius: 4px; }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ---------- раскладка ---------- */
+
+#app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--panel-w);
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100dvh;
+}
+
+.stage { position: relative; grid-column: 1; grid-row: 1; min-height: 0; overflow: hidden; }
+/* у MapLibre свой .maplibregl-map { position: relative } — перебиваем специфичностью */
+.stage > #map { position: absolute; inset: 0; }
+
+.overlay {
+  position: absolute; inset: 0 auto 0 0;
+  width: var(--left-w);
+  display: flex; flex-direction: column; gap: 22px;
+  padding: 28px 28px 20px;
+  /* текст должен читаться поверх карты: слева плотная ночь, к правому краю — прозрачно */
+  background: linear-gradient(90deg, rgb(11 20 35 / 0.97) 0%, rgb(11 20 35 / 0.92) 70%, rgb(11 20 35 / 0) 100%);
+  pointer-events: none;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.overlay > * { pointer-events: auto; max-width: 380px; }
+
+.timeline { grid-column: 1; grid-row: 2; }
+
+.panel {
+  grid-column: 2; grid-row: 1 / 3;
+  background: var(--slope);
+  border-left: 1px solid var(--ridge);
+  overflow-y: auto;
+  padding: 28px 28px 40px;
+  display: flex; flex-direction: column; gap: 28px;
+}
+
+/* ---------- шапка и рассказ ---------- */
+
+.masthead { display: flex; flex-direction: column; gap: 12px; }
+.brand h1 {
+  font-size: 44px; line-height: 1; font-weight: 700; letter-spacing: -0.02em;
+  font-variation-settings: var(--sharp);
+}
+.brand p { color: var(--frost); margin-top: 6px; }
+
+.demo-badge {
+  align-self: flex-start;
+  font-size: 13px; color: var(--snow);
+  padding: 4px 10px; border: 1px solid var(--haze); border-radius: 999px;
+}
+
+.narrative {
+  font-size: clamp(18px, 0.95rem + 0.4vw, 21px);
+  line-height: 1.4;
+  font-weight: 360;
+  text-wrap: pretty;
+}
+
+/* ---------- районы ---------- */
+
+.ranking__title { font-size: 13px; font-weight: 500; color: var(--frost); margin-bottom: 6px; }
+.ranking__list { list-style: none; margin: 0; padding: 0; }
+.ranking__row {
+  width: calc(100% + 12px);
+  display: grid; grid-template-columns: 128px 1fr 40px; align-items: center; gap: 10px;
+  padding: 4px 6px; margin: 0 -6px;
+  background: none; border: 0; border-radius: 6px; cursor: pointer; text-align: left;
+}
+.ranking__row:hover { background: rgb(235 241 247 / 0.06); }
+.ranking__row[aria-pressed="true"] { background: rgb(235 241 247 / 0.1); }
+.ranking__row[aria-pressed="true"] .ranking__name { font-weight: 600; }
+.ranking__name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ranking__track { height: 8px; border-radius: 0 4px 4px 0; position: relative; }
+.ranking__bar { display: block; height: 100%; border-radius: 0 4px 4px 0; transition: width 0.25s ease; }
+.ranking__value { font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; }
+
+/* ---------- легенда шкалы (в шапке шкалы времени) ---------- */
+
+.timeline__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; margin-bottom: 4px; }
+.legend-scale { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--frost); }
+.legend-scale li { display: flex; align-items: center; gap: 5px; }
+.legend-scale i { width: 12px; height: 10px; border-radius: 2px; }
+
+.text-button {
+  align-self: flex-start;
+  background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--snow); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--frost);
+}
+.text-button:hover { text-decoration-color: var(--snow); }
+
+/* ---------- подписи на карте ---------- */
+
+.map-label {
+  display: flex; flex-direction: column; align-items: center;
+  background: none; border: 0; padding: 2px 4px; cursor: pointer;
+  text-shadow: 0 0 3px var(--night), 0 0 8px var(--night), 0 0 14px var(--night);
+  line-height: 1.15;
+}
+.map-label__name { font-size: 12px; color: var(--snow); opacity: 0.85; }
+.map-label__value { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.map-label.is-selected .map-label__name { opacity: 1; font-weight: 600; }
+.map-label.is-selected .map-label__value { font-size: 19px; }
+/* на узкой карте названия мешают друг другу — остаётся только у выбранного района */
+.is-narrow .map-label:not(.is-selected) .map-label__name { display: none; }
+
+.maplibregl-ctrl-group { background: var(--slope) !important; border: 1px solid var(--ridge); box-shadow: none !important; }
+.maplibregl-ctrl-group button + button { border-top: 1px solid var(--ridge) !important; }
+.maplibregl-ctrl-icon { filter: invert(1) brightness(0.9); }
+.maplibregl-ctrl-attrib { background: rgb(11 20 35 / 0.8) !important; color: var(--frost); }
+.maplibregl-ctrl-attrib a { color: var(--frost); }
+.maplibregl-ctrl-attrib-button { filter: invert(1); }
+
+/* ---------- шкала времени ---------- */
+
+.timeline {
+  display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: end;
+  padding: 14px 24px 12px 28px;
+  border-top: 1px solid var(--ridge);
+  background: var(--night);
+}
+.timeline__controls { display: flex; gap: 14px; align-items: center; padding-bottom: 26px; }
+.timeline__play {
+  flex: none; width: 46px; height: 46px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--snow); color: var(--night); border: 0; cursor: pointer;
+}
+.timeline__play:hover { background: #ffffff; }
+.timeline__readout { display: flex; flex-direction: column; line-height: 1.3; }
+.timeline__when { font-weight: 600; }
+.timeline__value { color: var(--frost); font-size: 13px; }
+
+.timeline__plot { position: relative; min-width: 0; }
+.timeline__plot:focus-within { outline: 2px solid var(--snow); outline-offset: 4px; border-radius: 6px; }
+.timeline__caption { font-size: 12px; color: var(--frost); }
+.timeline__svg { cursor: ew-resize; touch-action: none; user-select: none; }
+.timeline__svg svg { display: block; overflow: visible; }
+
+.timeline__day-rule, .chart__day-rule { stroke: var(--ridge); stroke-width: 1; }
+.timeline__baseline { stroke: var(--ridge); }
+.timeline__now { stroke: var(--frost); stroke-width: 1; }
+.timeline__day { fill: var(--snow); font-size: 12px; font-weight: 500; }
+.timeline__side { fill: var(--frost); font-size: 11px; }
+.timeline__tick { fill: var(--frost); font-size: 11px; font-variant-numeric: tabular-nums; }
+.timeline__tick--now { fill: var(--snow); font-weight: 600; }
+.timeline__marker-wash { fill: var(--snow); fill-opacity: 0.08; }
+.timeline__marker-cap { fill: var(--snow); }
+
+/* ---------- панель района ---------- */
+
+.panel__head h2 {
+  font-size: 26px; line-height: 1.15; font-weight: 650; letter-spacing: -0.01em;
+  font-variation-settings: var(--sharp);
+}
+.panel__kk { color: var(--frost); margin-top: 2px; }
+.panel__sensors { color: var(--frost); font-size: 13px; margin-top: 8px; }
+
+.reading { display: flex; flex-direction: column; gap: 6px; }
+.reading__when { color: var(--frost); }
+.reading__value { display: flex; align-items: baseline; gap: 10px; }
+.reading__number { font-size: 76px; line-height: 0.95; font-weight: 300; letter-spacing: -0.03em; }
+.reading__unit { color: var(--frost); }
+.reading__category { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; }
+.reading__range { color: var(--frost); }
+.reading__advice { margin-top: 4px; max-width: 34ch; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; }
+
+.block { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--ridge); padding-top: 20px; }
+.block h3 { font-size: 15px; font-weight: 600; }
+
+.chart { position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart__grid { stroke: var(--ridge); stroke-width: 1; }
+.chart__tick { fill: var(--frost); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart__tick--now { fill: var(--snow); font-weight: 600; }
+.chart__threshold { stroke: var(--frost); stroke-opacity: 0.35; stroke-width: 1; }
+.chart__threshold-label { fill: var(--frost); font-size: 10.5px; }
+.chart__now { stroke: var(--frost); stroke-width: 1; }
+.chart__selected { stroke: var(--snow); stroke-width: 1; stroke-opacity: 0.6; }
+.chart__band { fill: var(--haze); fill-opacity: 0.16; }
+.chart__observed { fill: none; stroke: var(--snow); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart__forecast { fill: none; stroke: var(--haze); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart__cams { fill: none; stroke: var(--frost); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.chart__cross { stroke: var(--snow); stroke-opacity: 0.5; stroke-width: 1; }
+.chart__dot { fill: var(--snow); stroke: var(--slope); stroke-width: 2; }
+.chart__dot--forecast { fill: var(--haze); }
+
+.legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--frost); }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.key { display: inline-block; width: 16px; height: 2px; border-radius: 1px; flex: none; }
+.key--observed { background: var(--snow); }
+.key--forecast { background: var(--haze); }
+.key--band { height: 10px; border-radius: 2px; background: rgb(243 174 81 / 0.3); }
+.key--cams { background: repeating-linear-gradient(90deg, var(--frost) 0 4px, transparent 4px 8px); }
+
+.tooltip {
+  position: absolute; top: 0; transform: translate(-50%, calc(-100% - 8px));
+  display: flex; flex-direction: column; gap: 2px; min-width: 150px;
+  padding: 8px 10px; border-radius: 8px;
+  background: var(--snow); color: var(--night); font-size: 13px; line-height: 1.35;
+  pointer-events: none; z-index: 5; white-space: nowrap;
+}
+.tooltip strong { font-size: 15px; }
+.tooltip__row { display: grid; grid-template-columns: 16px auto 1fr; gap: 6px; align-items: center; }
+.tooltip .key--observed { background: var(--night); }
+.tooltip .key--forecast { background: #b46d10; }
+.tooltip .key--band { background: rgb(180 109 16 / 0.35); }
+.tooltip .key--cams { background: repeating-linear-gradient(90deg, #4c5b72 0 4px, transparent 4px 8px); }
+
+.table-toggle summary { cursor: pointer; color: var(--frost); font-size: 13px; width: fit-content; }
+.table-toggle summary:hover { color: var(--snow); }
+.table-toggle[open] { max-height: 320px; overflow: auto; }
+
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+.data-table th, .data-table td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--ridge); }
+.data-table th[scope="row"], .data-table th:first-child { text-align: left; font-weight: 400; color: var(--frost); }
+.data-table thead th { position: sticky; top: 0; background: var(--slope); color: var(--frost); font-weight: 500; }
+.data-table .is-now th, .data-table .is-now td { color: var(--snow); font-weight: 600; }
+
+.items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.item { display: grid; grid-template-columns: 22px 1fr; gap: 12px; }
+.item__icon { color: var(--frost); padding-top: 1px; }
+.item strong { display: block; font-weight: 600; }
+.item__note { display: block; color: var(--frost); font-size: 12px; }
+.item p { color: var(--snow); opacity: 0.9; margin-top: 2px; }
+
+/* ---------- диалог «насколько точен прогноз» ---------- */
+
+.dialog {
+  width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 48px);
+  padding: 32px; border: 1px solid var(--ridge); border-radius: 14px;
+  background: var(--slope); color: var(--snow);
+}
+.dialog::backdrop { background: rgb(5 9 17 / 0.72); }
+.dialog h2 { font-size: 26px; font-weight: 650; font-variation-settings: var(--sharp); padding-right: 40px; }
+.dialog h3 { font-size: 15px; font-weight: 600; margin: 26px 0 12px; }
+.dialog__lead { margin-top: 12px; font-size: 17px; line-height: 1.45; }
+.dialog__demo { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--haze); border-radius: 8px; font-size: 14px; }
+.dialog__close {
+  position: absolute; top: 20px; right: 20px; width: 36px; height: 36px;
+  display: grid; place-items: center; background: none; border: 0; border-radius: 50%; cursor: pointer; color: var(--frost);
+}
+.dialog__close:hover { color: var(--snow); background: rgb(235 241 247 / 0.08); }
+.dialog__notes { margin: 22px 0 0; padding-left: 18px; color: var(--frost); display: grid; gap: 8px; }
+.dialog__sources { margin-top: 22px; color: var(--frost); font-size: 13px; }
+.dialog__sources a { color: var(--frost); }
+
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bars li { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; }
+.bars__name { font-size: 14px; }
+.bars__track { display: flex; align-items: center; gap: 8px; }
+.bars__bar { height: 14px; border-radius: 0 4px 4px 0; background: var(--ridge); min-width: 2px; }
+.bars__bar--accent { background: var(--haze); }
+.bars__value { font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* ---------- ошибка ---------- */
+
+.error {
+  position: fixed; inset: auto 24px 24px 24px; max-width: 560px;
+  padding: 20px 24px; border-radius: 12px;
+  background: var(--slope); border: 1px solid var(--haze);
+  display: grid; gap: 8px; z-index: 10;
+}
+.error[hidden] { display: none; }
+.error h2 { font-size: 18px; }
+.error__detail { color: var(--frost); }
+
+/* ---------- узкие экраны: всё в одну колонку ---------- */
+
+@media (max-width: 1099px) {
+  /* обёртки растворяются, и все блоки встают в одну колонку в нужном порядке */
+  #app { display: flex; flex-direction: column; height: auto; }
+  .stage, .overlay { display: contents; }
+  .overlay > * { max-width: none; }
+  .masthead { order: 1; padding: 20px 20px 0; }
+  .narrative { order: 2; padding: 14px 20px 18px; }
+  .stage > #map { order: 3; position: relative; inset: auto; height: 56vh; min-height: 340px; }
+  .timeline { order: 4; grid-template-columns: 1fr; padding: 12px 16px; gap: 8px; }
+  .timeline__controls { padding-bottom: 0; }
+  .ranking { order: 5; padding: 20px; }
+  .panel { order: 7; border-left: 0; border-top: 1px solid var(--ridge); padding: 24px 20px 40px; overflow: visible; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* подсказка графика района — внутри области графика, сбоку от перекрестия */
+.chart .tooltip { top: 8px; transform: none; }
+.chart .tooltip.is-left { transform: translateX(-100%); }
+
+/* невысокие экраны ноутбуков: ужимаем шапку и рассказ, чтобы список районов поместился */
+@media (min-width: 1100px) and (max-height: 860px) {
+  .overlay { gap: 14px; padding-top: 22px; }
+  .brand h1 { font-size: 34px; }
+  .brand p { margin-top: 2px; font-size: 14px; }
+  .masthead { gap: 8px; }
+  .narrative { font-size: 16.5px; line-height: 1.38; }
+  .ranking__row { padding-top: 2px; padding-bottom: 2px; }
+  .ranking__name, .ranking__value { font-size: 13.5px; }
+}

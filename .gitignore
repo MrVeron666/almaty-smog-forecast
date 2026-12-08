@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# база и модели создаются локально: python -m smog demo / train
+data/*.sqlite*
+data/raw/
+models/
+state/
+
+frontend/node_modules/
+frontend/dist/
