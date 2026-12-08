@@ -1,11 +1,37 @@
 // Шкала качества воздуха по PM2.5 (границы EPA, редакция 2024) и цвета «дымки».
 //
-// Цвет — порядковая шкала одного янтарного оттенка: на тёмной карте чем грязнее
-// воздух, тем ярче и гуще свечение. Ступени проверены валидатором: яркость растёт
-// монотонно, соседние ступени различимы, нижняя видна на фоне ночи (≥ 2:1).
+// Цвет — порядковая шкала: на тёмной карте чем грязнее воздух, тем ярче и гуще дымка.
+// Каждая палитра проверена валидатором: яркость растёт монотонно, соседние ступени
+// различимы, нижняя ступень видна на фоне ночи (контраст ≥ 2:1).
+// Сравнить палитры на своей карте: http://127.0.0.1:8000/?palette=rose
 
-export const RAMP = ["#614a28", "#836032", "#a9783a", "#d3903f", "#f3ae51", "#fcd588"] as const;
+export const PALETTES = {
+  lavender: { name: "Лаванда", ramp: ["#55486c", "#715e8f", "#9074b4", "#b08bd7", "#cea7f1", "#e8c9ff"] },
+  rose: { name: "Роза", ramp: ["#6c4248", "#91555d", "#b76971", "#dc7f86", "#f99da0", "#ffc3c0"] },
+  dusk: { name: "Сумерки", ramp: ["#3a526a", "#616491", "#9474ac", "#cc83b4", "#fa9baa", "#ffc3b0"] },
+  // две краски: бирюзовый «чисто» -> коралловый «грязно» (допустимо для шкалы с понятным смыслом и легендой)
+  teal: { name: "Бирюза и коралл", ramp: ["#1f5a5d", "#48736a", "#918259", "#d28a69", "#fe9b93", "#ffc0c4"] },
+  amber: { name: "Янтарь", ramp: ["#614a28", "#836032", "#a9783a", "#d3903f", "#f3ae51", "#fcd588"] },
+} as const;
+
+export type PaletteKey = keyof typeof PALETTES;
+const DEFAULT_PALETTE: PaletteKey = "dusk";
+
+function pickPalette(): PaletteKey {
+  const fromUrl = new URLSearchParams(window.location.search).get("palette");
+  return fromUrl && fromUrl in PALETTES ? (fromUrl as PaletteKey) : DEFAULT_PALETTE;
+}
+
+export const PALETTE = pickPalette();
+export const RAMP = PALETTES[PALETTE].ramp;
 export const NO_DATA = "#2a354a";
+
+/** Передаёт цвета палитры в CSS: акцент прогноза и его тёмный вариант для светлых подсказок. */
+export function applyPaletteToCss(): void {
+  const root = document.documentElement.style;
+  root.setProperty("--haze", RAMP[4]);
+  root.setProperty("--haze-ink", RAMP[1]);
+}
 
 const UPPER = [9.0, 35.4, 55.4, 125.4, 225.4]; // верхние границы первых пяти категорий
 

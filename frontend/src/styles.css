@@ -1,4 +1,4 @@
-/* Ауа — ночь над котловиной: индиго, снег на вершинах и янтарная дымка смога. */
+/* Ауа — ночь над котловиной: индиго, снег на вершинах и сумеречная дымка смога. */
 
 :root {
   color-scheme: dark;
@@ -7,7 +7,9 @@
   --ridge: #2a354a;   /* линии сетки и разделители */
   --frost: #99a9be;   /* второстепенный текст */
   --snow: #ebf1f7;    /* основной текст */
-  --haze: #f3ae51;    /* прогноз и выделение — ступень «очень вредно» шкалы */
+  /* цвета прогноза задаёт палитра из scale.ts (applyPaletteToCss), здесь — запасные */
+  --haze: #fa9baa;    /* прогноз и выделение — ступень «очень вредно» шкалы */
+  --haze-ink: #616491; /* тёмная ступень той же шкалы — для светлых подсказок */
 
   --font: "Geologica Variable", "Geologica", system-ui, -apple-system, "Segoe UI", sans-serif;
   --sharp: "SHRP" 100;  /* острые грани — для заголовков, как гребни хребта */
@@ -239,7 +241,7 @@ code { font-family: ui-monospace, monospace; font-size: 0.9em; color: var(--snow
 .key { display: inline-block; width: 16px; height: 2px; border-radius: 1px; flex: none; }
 .key--observed { background: var(--snow); }
 .key--forecast { background: var(--haze); }
-.key--band { height: 10px; border-radius: 2px; background: rgb(243 174 81 / 0.3); }
+.key--band { height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--haze) 30%, transparent); }
 .key--cams { background: repeating-linear-gradient(90deg, var(--frost) 0 4px, transparent 4px 8px); }
 
 .tooltip {
@@ -252,8 +254,8 @@ code { font-family: ui-monospace, monospace; font-size: 0.9em; color: var(--snow
 .tooltip strong { font-size: 15px; }
 .tooltip__row { display: grid; grid-template-columns: 16px auto 1fr; gap: 6px; align-items: center; }
 .tooltip .key--observed { background: var(--night); }
-.tooltip .key--forecast { background: #b46d10; }
-.tooltip .key--band { background: rgb(180 109 16 / 0.35); }
+.tooltip .key--forecast { background: var(--haze-ink); }
+.tooltip .key--band { background: color-mix(in srgb, var(--haze-ink) 35%, transparent); }
 .tooltip .key--cams { background: repeating-linear-gradient(90deg, #4c5b72 0 4px, transparent 4px 8px); }
 
 .table-toggle summary { cursor: pointer; color: var(--frost); font-size: 13px; width: fit-content; }
@@ -336,7 +338,6 @@ code { font-family: ui-monospace, monospace; font-size: 0.9em; color: var(--snow
 
 /* подсказка графика района — внутри области графика, сбоку от перекрестия */
 .chart .tooltip { top: 8px; transform: none; }
-.chart .tooltip.is-left { transform: translateX(-100%); }
 
 /* невысокие экраны ноутбуков: ужимаем шапку и рассказ, чтобы список районов поместился */
 @media (min-width: 1100px) and (max-height: 860px) {

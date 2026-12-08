@@ -139,11 +139,13 @@ export function renderChart(holder: HTMLElement, data: Forecast, d: District, se
       row(format.pm(observed[i]), "измерено", "observed");
     }
     row(format.pm(d.cams[i]), "CAMS", "cams");
-    // подсказка — сбоку от перекрестия, чтобы не закрывать линию под курсором
-    const onRight = x(i) < width / 2;
-    tooltip.style.left = `${x(i) + (onRight ? 12 : -12)}px`;
-    tooltip.classList.toggle("is-left", !onRight);
+    // подсказка — сбоку от перекрестия, чтобы не закрывать линию под курсором,
+    // но не дальше краёв графика: панель обрезает всё, что за ними
     tooltip.hidden = false;
+    const tw = tooltip.offsetWidth;
+    const onRight = x(i) < width / 2;
+    const preferred = onRight ? x(i) + 12 : x(i) - 12 - tw;
+    tooltip.style.left = `${Math.max(0, Math.min(preferred, width - tw))}px`;
   };
   const hide = () => {
     cross.setAttribute("visibility", "hidden");

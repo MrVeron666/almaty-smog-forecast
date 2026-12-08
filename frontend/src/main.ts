@@ -4,6 +4,7 @@ import "./styles.css";
 import { createAbout } from "./about";
 import { createMap } from "./map";
 import { narrative } from "./narrative";
+import { applyPaletteToCss } from "./scale";
 import { createPanel } from "./panel";
 import { createRanking } from "./ranking";
 import * as store from "./store";
@@ -30,6 +31,7 @@ function rememberedDistrict(data: Forecast): string | null {
 
 async function main(): Promise<void> {
   const app = document.getElementById("app")!;
+  applyPaletteToCss();
   try {
     const [data, shapes, stations] = await Promise.all([
       getJson<Forecast>("/api/forecast"),
