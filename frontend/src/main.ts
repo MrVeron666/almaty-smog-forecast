@@ -7,9 +7,30 @@ import { narrative } from "./narrative";
 import { applyPaletteToCss } from "./scale";
 import { createPanel } from "./panel";
 import { createRanking } from "./ranking";
+import * as format from "./format";
 import * as store from "./store";
 import { createTimeline } from "./timeline";
 import type { Forecast, Shapes, Station } from "./types";
+
+/** Статическая сборка (GitHub Pages) читает готовые файлы, обычная — API на FastAPI. */
+const STATIC = import.meta.env.VITE_STATIC === "1";
+const STALE_AFTER = 3 * 3600; // конвейер обновляет прогноз каждый час
+
+function endpoint(name: string): string {
+  // пути относительные: сайт на Pages живёт не в корне домена, а в /almaty-smog-forecast/
+  return STATIC ? `data/${name}.json` : `api/${name}`;
+}
+
+/** «Обновлено сегодня в 16:00», а если конвейер давно не обновлялся — заметное предупреждение. */
+function showFreshness(data: Forecast): void {
+  const line = document.getElementById("freshness")!;
+  const now = Date.now() / 1000;
+  const stale = data.mode === "live" && now - data.issued_at > STALE_AFTER;
+  const when = `${format.dayWord(data.issued_at, now)} в ${format.clock(data.issued_at)}`;
+  line.textContent = stale ? `Обновлено ${when}. Новых данных пока нет` : `Обновлено ${when}`;
+  line.classList.toggle("is-stale", stale);
+  line.hidden = false;
+}
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -34,10 +55,11 @@ async function main(): Promise<void> {
   applyPaletteToCss();
   try {
     const [data, shapes, stations] = await Promise.all([
-      getJson<Forecast>("/api/forecast"),
-      getJson<Shapes>("/api/districts"),
-      getJson<Station[]>("/api/stations").catch(() => [] as Station[]),
+      getJson<Forecast>(endpoint("forecast")),
+      getJson<Shapes>(endpoint("districts")),
+      getJson<Station[]>(endpoint("stations")).catch(() => [] as Station[]),
     ]);
+    showFreshness(data);
 
     const worst = [...data.districts].sort((a, b) => (b.now.pm25 ?? 0) - (a.now.pm25 ?? 0))[0];
     store.init({
@@ -74,6 +96,8 @@ async function main(): Promise<void> {
     message.hidden = false;
     const detail = message.querySelector(".error__detail");
     if (detail) detail.textContent = error instanceof Error ? error.message : String(error);
+    const hint = message.querySelector(".error__hint");
+    if (hint && STATIC) hint.textContent = "Проверьте подключение к интернету и обновите страницу.";
   }
 }
 

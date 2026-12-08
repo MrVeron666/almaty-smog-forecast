@@ -157,6 +157,26 @@ def backfill(settings: Settings, conn: sqlite3.Connection, districts: Districts,
     refresh_weather_and_cams(settings, conn, districts)
 
 
+def archive_catchup(settings: Settings, conn: sqlite3.Connection, day: date) -> int:
+    """Дозагружает полный архив sensor.community за прошедшие сутки.
+
+    Живой снимок даёт одно значение раз в 20 минут, а в архиве — каждые 2–3 минуты:
+    почасовые средние по нему точнее, и модель учится на них при переобучении.
+    """
+    stations = db.stations(conn)
+    sc = stations[stations["source"] == "sensor.community"]
+    total = 0
+    with make_client(settings.user_agent) as client:
+        for station in sc.itertuples():
+            try:
+                total += db.upsert_readings(conn, sensor_community.fetch_archive_day(
+                    client, station.id, station.sensor_id, day))
+            except Exception as error:
+                log.warning("архив sensor.community %s %s: %s", station.id, day, error)
+    log.info("Архив sensor.community за %s: %d показаний с %d датчиков", day, total, len(sc))
+    return total
+
+
 def train_model(settings: Settings, conn: sqlite3.Connection | None = None,
                 districts: Districts | None = None) -> dict:
     if conn is None or districts is None:

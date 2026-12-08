@@ -1,0 +1,163 @@
+# Автономная работа сайта без своего сервера.
+#
+# Каждые 20 минут GitHub запускает «такт» конвейера (python -m smog tick): он сам решает,
+# что пора сделать — собрать показания, выпустить прогноз, переобучить модель.
+# База и модели живут между запусками в релизе state-<режим> этого репозитория,
+# а сайт с готовыми JSON публикуется на GitHub Pages, когда прогноз обновился.
+#
+# Режим задаётся переменной репозитория SMOG_MODE (demo по умолчанию, live — реальные данные),
+# ключ OpenAQ — секретом OPENAQ_API_KEY. Подробности — в README, раздел «Онлайн-версия».
+name: Сайт и прогноз
+
+on:
+  schedule:
+    - cron: "7,27,47 * * * *" # не ровно в начале часа: в это время у GitHub очередь и запуски опаздывают
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pipeline # такты по очереди: база одна на всех
+  cancel-in-progress: false
+
+env:
+  SMOG_MODE: ${{ vars.SMOG_MODE || 'demo' }}
+  STATE_TAG: state-${{ vars.SMOG_MODE || 'demo' }}
+  SMOG_STATE_DIR: ${{ github.workspace }}/state
+  SMOG_SCHEDULER: "0"
+  SMOG_USER_AGENT: almaty-smog-forecast (+https://github.com/${{ github.repository }})
+
+jobs:
+  plan:
+    # В демо-режиме симуляция обновляется раз в 6 часов — остальные такты незачем даже начинать
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=true
+          if [ "$SMOG_MODE" = "demo" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            updated=$(gh api "repos/${{ github.repository }}/releases/tags/$STATE_TAG" \
+              --jq '.assets[] | select(.name == "state.tar.gz") | .updated_at' 2>/dev/null || true)
+            if [ -n "$updated" ] && [ $(( $(date +%s) - $(date -d "$updated" +%s) )) -lt 14400 ]; then
+              run=false
+              echo "Демо обновлялось в $updated, следующий раз позже"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  pipeline:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340 # первый запуск в режиме live качает историю за 400 дней
+    permissions:
+      contents: write # релиз со состоянием
+      actions: write # продление расписания, см. последний шаг
+      pages: read
+    outputs:
+      publish: ${{ steps.decide.outputs.publish }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+
+      - name: Восстановить базу и модели
+        run: |
+          mkdir -p state
+          if gh release download "$STATE_TAG" --pattern state.tar.gz --dir "$RUNNER_TEMP"; then
+            tar -xzf "$RUNNER_TEMP/state.tar.gz" -C state
+            du -sh state
+          else
+            echo "Состояния ещё нет: начинаю с нуля"
+          fi
+
+      - name: Такт конвейера
+        id: tick
+        working-directory: backend
+        run: python -m smog tick --github-output
+
+      - name: Сохранить базу и модели
+        # и после ошибки: долгая загрузка истории не должна пропасть; а если такт ничего не делал — незачем
+        if: ${{ !cancelled() && (failure() || steps.tick.outputs.steps != '') }}
+        run: |
+          if [ ! -d state/data ]; then echo "Сохранять нечего"; exit 0; fi
+          tar -czf "$RUNNER_TEMP/state.tar.gz" -C state .
+          if ! gh release view "$STATE_TAG" > /dev/null 2>&1; then
+            gh release create "$STATE_TAG" --prerelease --title "Состояние конвейера ($SMOG_MODE)" \
+              --notes "Служебный релиз: база и модели между запусками workflow «Сайт и прогноз». Обновляется автоматически, скачивать не нужно."
+          fi
+          gh release upload "$STATE_TAG" "$RUNNER_TEMP/state.tar.gz" --clobber
+
+      - name: Решить, публиковать ли сайт
+        id: decide
+        run: |
+          # по расписанию — только если вышел новый прогноз; после push и ручного запуска — всегда
+          if [ "${{ steps.tick.outputs.changed }}" = "true" ] || [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/configure-pages@v6
+        id: pages
+        if: steps.decide.outputs.publish == 'true'
+
+      - uses: actions/setup-node@v6
+        if: steps.decide.outputs.publish == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Собрать сайт и выгрузить данные
+        if: steps.decide.outputs.publish == 'true'
+        env:
+          VITE_STATIC: "1"
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          cd backend && python -m smog export --out ../frontend/dist/data
+
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.decide.outputs.publish == 'true'
+        with:
+          path: frontend/dist
+
+      - name: Продлить расписание
+        # GitHub отключает расписание в публичном репозитории после 60 дней без коммитов.
+        # Раз в сутки подтверждаем, что workflow включён, — это сбрасывает счётчик.
+        if: ${{ github.event_name == 'schedule' }}
+        run: |
+          if [ "$(date -u +%H)" = "00" ] && [ "$(date -u +%M)" -lt 20 ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable"
+            echo "Расписание продлено"
+          fi
+
+  deploy:
+    needs: pipeline
+    if: needs.pipeline.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

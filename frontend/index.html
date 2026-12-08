@@ -6,6 +6,11 @@
     <title>Ауа — прогноз смога в Алматы по районам</title>
     <meta name="description" content="Прогноз загрязнения воздуха PM2.5 по районам Алматы на 48 часов: когда проветривать и когда выходить на улицу." />
     <meta name="theme-color" content="#0b1423" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Ауа — прогноз смога в Алматы по районам" />
+    <meta property="og:description" content="PM2.5 по восьми районам на 48 часов вперёд: когда проветривать и когда лучше выйти на улицу." />
+    <meta property="og:image" content="%SITE_URL%og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
@@ -18,6 +23,7 @@
               <h1>Ауа</h1>
               <p>Прогноз смога в Алматы по районам на двое суток</p>
             </div>
+            <p id="freshness" class="freshness" hidden></p>
             <p id="demo-badge" class="demo-badge" hidden>Демо-данные: симуляция, не реальные измерения</p>
             <button id="about-open" class="text-button" type="button">Насколько точен прогноз</button>
           </header>
@@ -31,7 +37,7 @@
       <div id="error" class="error" role="alert" hidden>
         <h2>Не удалось загрузить прогноз</h2>
         <p class="error__detail"></p>
-        <p>Проверьте, что сервер запущен: <code>python -m smog serve</code>. Для демо-данных сначала выполните <code>python -m smog demo</code>.</p>
+        <p class="error__hint">Проверьте, что сервер запущен: <code>python -m smog serve</code>. Для демо-данных сначала выполните <code>python -m smog demo</code>.</p>
       </div>
     </div>
     <dialog id="about" class="dialog" aria-label="Насколько точен прогноз"></dialog>

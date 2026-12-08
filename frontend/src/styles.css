@@ -95,6 +95,13 @@ code { font-family: ui-monospace, monospace; font-size: 0.9em; color: var(--snow
 }
 .brand p { color: var(--frost); margin-top: 6px; }
 
+.freshness { font-size: 13px; color: var(--frost); margin-top: -4px; }
+.freshness.is-stale { color: var(--snow); }
+.freshness.is-stale::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px;
+  border-radius: 50%; background: var(--haze); vertical-align: 1px;
+}
+
 .demo-badge {
   align-self: flex-start;
   font-size: 13px; color: var(--snow);

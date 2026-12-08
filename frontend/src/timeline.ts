@@ -85,6 +85,9 @@ export function createTimeline(root: HTMLElement): void {
       "aria-label": "PM2.5 по всему городу: прошлые сутки и прогноз на двое суток",
     });
 
+    const nowX = (data.now_index + 1) * band;
+    const sideLabels = band >= 9; // у линии «сейчас» подписи «измерено | прогноз»
+
     // границы суток и подписи дней
     data.timeline.forEach((ts, i) => {
       const startOfDay = i === 0 || format.localDay(ts) !== format.localDay(data.timeline[i - 1]);
@@ -95,7 +98,11 @@ export function createTimeline(root: HTMLElement): void {
       let next = i + 1;
       while (next < count && format.localDay(data.timeline[next]) === format.localDay(ts)) next++;
       const room = (next - i) * band;
-      const nearNow = band < 9 && Math.abs(x - (data.now_index + 1) * band) < 60 && x < (data.now_index + 1) * band;
+      // подпись дня не должна наезжать на «измерено | прогноз» (или на саму линию на узкой шкале)
+      const labelLeft = x + 4;
+      const nearNow = sideLabels
+        ? labelLeft < nowX + 64 && labelLeft + 72 > nowX - 70
+        : Math.abs(x - nowX) < 60 && x < nowX;
       if (room >= 64 && !nearNow) text(format.dayWord(ts, data.issued_at), { x: x + 4, y: 13, class: "timeline__day" }, svg);
     });
 
@@ -111,9 +118,8 @@ export function createTimeline(root: HTMLElement): void {
     el("line", { x1: 0, x2: width, y1: PLOT_BOTTOM + 0.5, y2: PLOT_BOTTOM + 0.5, class: "timeline__baseline" }, svg);
 
     // граница «сейчас»: слева измерено, справа прогноз
-    const nowX = (data.now_index + 1) * band;
     el("line", { x1: nowX, x2: nowX, y1: 4, y2: PLOT_BOTTOM + 6, class: "timeline__now" }, svg);
-    if (band >= 9) {
+    if (sideLabels) {
       text("измерено", { x: nowX - 6, y: 13, class: "timeline__side", "text-anchor": "end" }, svg);
       text("прогноз", { x: nowX + 6, y: 13, class: "timeline__side" }, svg);
     }

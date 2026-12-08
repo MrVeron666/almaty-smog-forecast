@@ -47,3 +47,20 @@ def test_stations_and_shapes(client):
 
 def test_health(client):
     assert client.get("/api/health").json()["model"] is True
+
+
+def test_static_export_matches_api(client, tmp_path):
+    """Статический сайт на GitHub Pages получает ровно то же, что и API."""
+    import json
+
+    from smog.config import get_settings
+    from smog.export import export_site
+
+    health = export_site(get_settings(), tmp_path)
+    assert health["mode"] == "demo"
+    files = {p.name for p in tmp_path.iterdir()}
+    assert {"forecast.json", "districts.json", "stations.json", "metrics.json", "health.json"} <= files
+    exported = json.loads((tmp_path / "forecast.json").read_text(encoding="utf-8"))
+    assert exported == client.get("/api/forecast").json()
+    shapes = json.loads((tmp_path / "districts.json").read_text(encoding="utf-8"))
+    assert len(shapes["districts"]["features"]) == 8

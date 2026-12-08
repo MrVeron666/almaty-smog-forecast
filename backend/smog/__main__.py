@@ -6,12 +6,15 @@
     weather              обновить прогноз погоды и CAMS
     train                обучить модель на данных из базы
     forecast             выпустить прогноз
+    tick                 один такт автопилота: сам решает, что пора сделать (для расписания)
+    export --out DIR     выгрузить прогноз и данные в JSON для статического сайта
     serve                запустить веб-сервер (API + сайт)
 """
 import argparse
 import json
 import logging
 import os
+from pathlib import Path
 
 from smog import pipeline
 from smog.config import get_settings
@@ -29,6 +32,11 @@ def main() -> None:
                           help="ещё и архив sensor.community (медленно: файл на каждый датчик и день)")
     for name in ("collect", "weather", "train", "forecast"):
         sub.add_parser(name)
+    tick = sub.add_parser("tick")
+    tick.add_argument("--github-output", action="store_true",
+                      help="записать changed=true|false в $GITHUB_OUTPUT для следующих шагов workflow")
+    export = sub.add_parser("export")
+    export.add_argument("--out", type=Path, required=True)
     serve = sub.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
@@ -46,6 +54,17 @@ def main() -> None:
     if args.command == "demo":
         metrics = pipeline.build_demo(settings, days=args.days)
         print(json.dumps(metrics["by_horizon"], ensure_ascii=False, indent=2))
+        return
+    if args.command == "tick":
+        from smog.autopilot import tick as run_tick
+        result = run_tick(settings)
+        if args.github_output and os.getenv("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                out.write(f"changed={'true' if result.changed else 'false'}\nsteps={','.join(result.steps)}\n")
+        return
+    if args.command == "export":
+        from smog.export import export_site
+        print(json.dumps(export_site(settings, args.out), ensure_ascii=False))
         return
 
     conn, districts = pipeline.context(settings)

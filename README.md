@@ -2,6 +2,11 @@
 
 Прогноз загрязнения воздуха PM2.5 на 48 часов для каждого из восьми районов Алматы: когда станет хуже, когда воздух очистится, в какое время проветрить квартиру и выйти на пробежку.
 
+**Сайт:** https://mrveron666.github.io/almaty-smog-forecast/ — обновляется сам, без сервера (см. «Онлайн-версия»).
+
+[![Сайт и прогноз](https://github.com/MrVeron666/almaty-smog-forecast/actions/workflows/pages.yml/badge.svg)](https://github.com/MrVeron666/almaty-smog-forecast/actions/workflows/pages.yml)
+[![CI](https://github.com/MrVeron666/almaty-smog-forecast/actions/workflows/ci.yml/badge.svg)](https://github.com/MrVeron666/almaty-smog-forecast/actions/workflows/ci.yml)
+
 ![Проигрывание прогноза по часам](docs/screenshots/demo.gif)
 
 > На скриншотах — **демо-режим**: синтетические данные симулятора, а не реальные измерения. Как подключить настоящие датчики — в разделе «Реальные данные».
@@ -137,6 +142,30 @@ docker compose up --build    # http://localhost:8000; при первом зап
 
 Без ключа OpenAQ режим live работает только на датчиках sensor.community — в Алматы их немного, и многие районы будут оцениваться по соседям.
 
+## Онлайн-версия: GitHub Pages + Actions
+
+Сайт работает без своего сервера. Вместо планировщика внутри FastAPI каждые 20 минут GitHub Actions запускает один «такт» конвейера — `python -m smog tick` (`backend/smog/autopilot.py`). Такт сам решает по отметкам в базе, что пора сделать, поэтому опоздавший или пропущенный запуск ничего не ломает:
+
+| Когда | Что делает такт в режиме `live` |
+|---|---|
+| Первый запуск | история за 400 дней (OpenAQ, архив sensor.community, архив прогнозов погоды и CAMS) и обучение |
+| Каждые 20 минут | свежие показания датчиков |
+| Раз в час | погода, CAMS и новый прогноз, после чего сайт публикуется заново |
+| Раз в сутки, утром | полный архив sensor.community за вчера и калибровка интервалов по последним двум неделям |
+| Раз в неделю, ночью | переобучение модели на накопленных данных |
+
+В режиме `demo` такт раз в 6 часов заново генерирует симуляцию, чтобы даты на сайте оставались сегодняшними.
+
+База SQLite и модели хранятся между запусками в служебном релизе `state-<режим>` этого репозитория. Сайт собирается в статическом режиме (`VITE_STATIC=1`) и вместо `/api/…` читает файлы `data/*.json`, которые выгружает `python -m smog export`. Публичный репозиторий не платит за минуты Actions, а GitHub Pages бесплатен, так что всё это ничего не стоит.
+
+Настройка в своём форке:
+
+1. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+2. Запустите workflow «Сайт и прогноз» на вкладке Actions (или сделайте любой push в `main`). Через 5 минут сайт работает на демо-данных.
+3. Для реальных данных: **Settings → Secrets and variables → Actions** — секрет `OPENAQ_API_KEY` с ключом OpenAQ и переменная `SMOG_MODE` = `live`. Первый такт в режиме live загружает историю и обучает модель — это занимает до часа, потом сайт переключается на реальные данные.
+
+GitHub отключает расписание в публичном репозитории, если в нём 60 дней не было коммитов. Workflow раз в сутки подтверждает, что он включён, и этот счётчик сбрасывается.
+
 ## API
 
 | Метод | Что возвращает |
@@ -161,8 +190,11 @@ backend/smog/
   advice.py         окна проветривания и прогулок, погодные причины
   simulate.py       симулятор для демо-режима
   api.py            FastAPI + планировщик
-  __main__.py       команды: demo, backfill, collect, weather, train, forecast, serve
-backend/tests/      47 тестов: признаки, контроль качества, клиенты API (с подменой сети), сквозной прогон
+  autopilot.py      «такт» для запуска по расписанию: сам решает, что пора сделать
+  export.py         выгрузка прогноза в JSON для статического сайта
+  __main__.py       команды: demo, backfill, collect, weather, train, forecast, tick, export, serve
+backend/tests/      54 теста: признаки, контроль качества, клиенты API (с подменой сети), расписание автопилота, сквозной прогон
+.github/workflows/  CI и автономный конвейер «Сайт и прогноз» (GitHub Actions → GitHub Pages)
 frontend/src/       TypeScript без фреймворка: карта (MapLibre), шкала времени, график, панель района
 data/               границы районов (GeoJSON)
 scripts/            выгрузка границ районов из OpenStreetMap
@@ -174,7 +206,8 @@ scripts/            выгрузка границ районов из OpenStreet
 - При обучении на реальных данных погода берётся из архива прогнозов (Historical Forecast API). Это близко к тому, что известно в момент прогноза, но не то же самое, что выпуск, сделанный в тот день.
 - Поправка на влажность приблизительная; лучше откалибровать её по эталонной станции Казгидромета.
 - Модель CAMS грубая (~45 км) и почти не видит разницы между районами — эту разницу даёт модель по датчикам.
-- Дальше: Telegram-бот с предупреждением о смоге в своём районе, еженедельное переобучение, PostgreSQL/TimescaleDB вместо SQLite, PWA.
+- В Алматы мало открытых датчиков: на sensor.community в радиусе 25 км работают единицы, основная часть данных — из OpenAQ. Районы без своих датчиков оцениваются по соседям.
+- Дальше: Telegram-канал с предупреждением о смоге по районам, проверка точности прогнозов на реальных данных прямо на сайте, PWA.
 
 ## Лицензии и благодарности
 
@@ -190,4 +223,4 @@ scripts/            выгрузка границ районов из OpenStreet
 
 ## In English
 
-**Aua** forecasts PM2.5 air pollution for each of Almaty's eight districts 48 hours ahead. It ingests low-cost sensor networks (OpenAQ/AirGradient, sensor.community), corrects them for humidity, aggregates them per district, and trains quantile gradient-boosting models (p10/p50/p90) on recent observations, weather forecasts (temperature inversion, wind, boundary-layer height, precipitation) and the CAMS global model. Prediction intervals are conformally recalibrated on the latest two weeks of errors. The model is evaluated with a strict time split against persistence, raw CAMS and bias-corrected CAMS. The web app (TypeScript + MapLibre) shows the city at night with smog drawn as glowing haze, lets you scrub through 72 hours, explains the forecast in plain language, and suggests when to air out your flat or go for a run. Runs with zero configuration on simulated data (`python -m smog demo`); live mode needs a free OpenAQ key.
+**Aua** forecasts PM2.5 air pollution for each of Almaty's eight districts 48 hours ahead. It ingests low-cost sensor networks (OpenAQ/AirGradient, sensor.community), corrects them for humidity, aggregates them per district, and trains quantile gradient-boosting models (p10/p50/p90) on recent observations, weather forecasts (temperature inversion, wind, boundary-layer height, precipitation) and the CAMS global model. Prediction intervals are conformally recalibrated on the latest two weeks of errors. The model is evaluated with a strict time split against persistence, raw CAMS and bias-corrected CAMS. The web app (TypeScript + MapLibre) shows the city at night with smog drawn as glowing haze, lets you scrub through 72 hours, explains the forecast in plain language, and suggests when to air out your flat or go for a run. Runs with zero configuration on simulated data (`python -m smog demo`); live mode needs a free OpenAQ key. The hosted version needs no server at all: a GitHub Actions workflow runs the pipeline every 20 minutes (collect → hourly forecast → daily recalibration → weekly retraining), keeps the SQLite state in a release asset, and publishes a static build with JSON data to GitHub Pages.
