@@ -2,6 +2,8 @@
 import json
 import logging
 import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
@@ -13,6 +15,8 @@ from smog.model import Bundle, train
 from smog.simulate import simulate
 from smog.sources import make_client, open_meteo, sensor_community
 from smog.sources.openaq import OpenAQ
+
+ARCHIVE_WORKERS = 6  # архив sensor.community — статические файлы, параллельная загрузка их не нагружает
 
 log = logging.getLogger("smog")
 
@@ -118,17 +122,44 @@ def collect(settings: Settings, conn: sqlite3.Connection, districts: Districts) 
 
 
 def backfill(settings: Settings, conn: sqlite3.Connection, districts: Districts, days: int,
-             sensor_community_archive: bool = False) -> None:
-    """Загружает историю для обучения: показания, архив прогнозов погоды и CAMS."""
-    stations = discover_stations(settings, conn, districts)
+             sensor_community_archive: bool = False, deadline: float | None = None) -> bool:
+    """Загружает историю для обучения: показания, архив прогнозов погоды и CAMS.
+
+    Загрузка продолжается с того места, где остановилась: каждая завершённая часть
+    (погода, каждая станция) отмечается в базе. С deadline (time.monotonic()) функция
+    останавливается между частями, когда время вышло, и возвращает False — так долгий
+    первый запуск в GitHub Actions разбивается на несколько тактов и ничего не теряет.
+    """
+    start_iso = db.get_meta(conn, "backfill_start_day")
+    if start_iso is None:
+        start_iso = (date.today() - timedelta(days=days)).isoformat()
+        db.set_meta(conn, "backfill_start_day", start_iso)
+    start_day = date.fromisoformat(start_iso)
     end_day = date.today()
-    start_day = end_day - timedelta(days=days)
+    stations = db.stations(conn)
+    if stations.empty:
+        stations = discover_stations(settings, conn, districts)
+
+    def out_of_time() -> bool:
+        if deadline is not None and time.monotonic() > deadline:
+            log.info("Время такта вышло: продолжу загрузку истории в следующем запуске")
+            return True
+        return False
+
+    def done(key: str) -> bool:
+        return db.get_meta(conn, f"backfill:{key}") is not None
+
+    def mark(key: str, value: str = "ok") -> None:
+        db.set_meta(conn, f"backfill:{key}", value)
+
     with make_client(settings.user_agent) as client:
-        log.info("Погода (архив прогнозов) и CAMS за %d дней…", days)
-        weather = open_meteo.fetch_weather_history(client, districts.items, start_day, end_day)
-        cams = open_meteo.fetch_cams_history(client, districts.items, start_day, end_day)
-        db.upsert_weather(conn, weather, now_ts())
-        db.upsert_cams(conn, cams, now_ts())
+        if not done("weather"):
+            log.info("Погода (архив прогнозов) и CAMS за %d дней…", (end_day - start_day).days)
+            weather = open_meteo.fetch_weather_history(client, districts.items, start_day, end_day)
+            cams = open_meteo.fetch_cams_history(client, districts.items, start_day, end_day)
+            db.upsert_weather(conn, weather, now_ts())
+            db.upsert_cams(conn, cams, now_ts())
+            mark("weather")
 
         if settings.openaq_api_key:
             api = OpenAQ(client, settings.openaq_api_key)
@@ -136,25 +167,51 @@ def backfill(settings: Settings, conn: sqlite3.Connection, districts: Districts,
             end = datetime.now(timezone.utc)
             openaq_stations = stations[stations["source"] == "openaq"]
             for i, station in enumerate(openaq_stations.itertuples(), 1):
+                if done(f"openaq:{station.id}"):
+                    continue
+                if out_of_time():
+                    return False
+                began = time.monotonic()
                 try:
                     count = db.upsert_readings(conn, api.hours(station.id, station.sensor_id, start, end))
-                    log.info("[%d/%d] %s: %d часов", i, len(openaq_stations), station.name, count)
+                    log.info("OpenAQ [%d/%d] %s: %d часов за %.0f с", i, len(openaq_stations),
+                             station.name, count, time.monotonic() - began)
+                    mark(f"openaq:{station.id}")
                 except Exception as error:
+                    # не повторяем бесконечно: станцию со сломанной историей пропускаем
                     log.warning("OpenAQ %s: %s", station.id, error)
+                    mark(f"openaq:{station.id}", "failed")
 
         if sensor_community_archive:
             sc = stations[stations["source"] == "sensor.community"]
+            days_list = [start_day + timedelta(days=k) for k in range((end_day - start_day).days)]
             for station in sc.itertuples():
-                total = 0
-                for offset in range(days):
-                    day = start_day + timedelta(days=offset)
-                    try:
-                        total += db.upsert_readings(conn, sensor_community.fetch_archive_day(
-                            client, station.id, station.sensor_id, day))
-                    except Exception as error:
-                        log.warning("архив sensor.community %s %s: %s", station.id, day, error)
-                log.info("%s: %d показаний из архива", station.name, total)
+                if done(f"sc:{station.id}"):
+                    continue
+                if out_of_time():
+                    return False
+                total = _archive_days(client, station, days_list, conn)
+                log.info("sensor.community %s: %d показаний из архива", station.name, total)
+                mark(f"sc:{station.id}")
     refresh_weather_and_cams(settings, conn, districts)
+    return True
+
+
+def _archive_days(client, station, days_list: list[date], conn: sqlite3.Connection) -> int:
+    """Архив одного датчика за много дней: качаем в несколько потоков, пишем в базу из одного."""
+    def fetch(day: date) -> pd.DataFrame:
+        try:
+            return sensor_community.fetch_archive_day(client, station.id, station.sensor_id, day)
+        except Exception as error:
+            log.warning("архив sensor.community %s %s: %s", station.id, day, error)
+            return pd.DataFrame(columns=["station_id", "ts", "pm25"])
+
+    total = 0
+    with ThreadPoolExecutor(max_workers=ARCHIVE_WORKERS) as pool:
+        for frame in pool.map(fetch, days_list):
+            if not frame.empty:
+                total += db.upsert_readings(conn, frame)
+    return total
 
 
 def archive_catchup(settings: Settings, conn: sqlite3.Connection, day: date) -> int:

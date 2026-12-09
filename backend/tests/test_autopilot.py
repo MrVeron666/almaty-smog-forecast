@@ -26,7 +26,7 @@ def live(tmp_path, monkeypatch):
         (s.models_dir / "model.joblib").write_bytes(b"model")
 
     fakes = {
-        "backfill": lambda *a, **k: calls.append("backfill"),
+        "backfill": lambda *a, **k: calls.append("backfill") or True,
         "collect": lambda *a, **k: calls.append("collect"),
         "archive_catchup": lambda *a, **k: calls.append("archive") or 120,
         "recalibrate": lambda *a, **k: calls.append("recalibrate"),
@@ -117,3 +117,15 @@ def test_demo_refreshes_every_six_hours(tmp_path, monkeypatch):
     assert not autopilot.tick(settings, now=at("2026-12-08 20:47")).changed
     assert autopilot.tick(settings, now=at("2026-12-08 21:07")).changed
     assert len(builds) == 2
+
+
+def test_bootstrap_in_portions(live, monkeypatch):
+    """Если история не докачалась за такт, обучения нет, а следующий такт продолжает загрузку."""
+    settings, calls = live
+    portions = iter([False, True])
+    monkeypatch.setattr(autopilot.pipeline, "backfill", lambda *a, **k: calls.append("backfill") or next(portions))
+    result = autopilot.tick(settings, now=at("2026-12-08 15:07"))
+    assert calls == ["backfill"] and not result.changed and result.steps == ["backfill"] and result.more
+    calls.clear()
+    result = autopilot.tick(settings, now=at("2026-12-08 15:27"))
+    assert calls == ["backfill", "train", "weather", "forecast"] and result.changed and not result.more

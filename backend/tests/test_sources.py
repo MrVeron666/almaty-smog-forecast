@@ -116,3 +116,46 @@ def test_missing_archive_day_is_not_an_error():
 def test_json_fixture_shapes_are_serializable():
     # payload сайта собирается из этих же структур — убеждаемся, что NaN не просочится в JSON
     assert json.dumps({"v": None}) == '{"v": null}'
+
+
+def test_backfill_resumes_and_respects_deadline(tmp_path, monkeypatch):
+    """История качается частями: что уже скачано — не трогаем, по истечении времени — останавливаемся."""
+    import time
+
+    import pandas as pd
+
+    from smog import db, pipeline
+    from smog.config import get_settings
+    from smog.districts import load_districts
+
+    monkeypatch.setenv("SMOG_MODE", "live")
+    monkeypatch.setenv("SMOG_DB", str(tmp_path / "live.sqlite"))
+    monkeypatch.setenv("OPENAQ_API_KEY", "test")
+    settings = get_settings()
+    districts = load_districts(settings.districts_path)
+    conn = db.connect(settings.db_path)
+    db.upsert_stations(conn, pd.DataFrame([
+        {"id": f"openaq:{n}", "source": "openaq", "sensor_id": str(n), "name": f"Станция {n}",
+         "lat": 43.25, "lon": 76.9, "district": "almalinsky", "kind": "reference", "updated_at": 0} for n in (1, 2, 3)
+    ]))
+    weather_calls, fetched = [], []
+    monkeypatch.setattr(pipeline.open_meteo, "fetch_weather_history", lambda *a: weather_calls.append(1) or pd.DataFrame())
+    monkeypatch.setattr(pipeline.open_meteo, "fetch_cams_history", lambda *a: pd.DataFrame())
+    monkeypatch.setattr(pipeline.db, "upsert_weather", lambda *a: 0)
+    monkeypatch.setattr(pipeline.db, "upsert_cams", lambda *a: 0)
+    monkeypatch.setattr(pipeline, "refresh_weather_and_cams", lambda *a: None)
+
+    def fake_hours(self, station_id, sensor_id, start, end):
+        fetched.append(station_id)
+        return pd.DataFrame(columns=["station_id", "ts", "pm25"])
+
+    monkeypatch.setattr(pipeline.OpenAQ, "hours", fake_hours)
+
+    # время вышло сразу после погоды — станции остаются на следующий такт
+    assert pipeline.backfill(settings, conn, districts, 30, deadline=time.monotonic() - 1) is False
+    assert weather_calls == [1] and fetched == []
+    assert pipeline.backfill(settings, conn, districts, 30) is True
+    assert weather_calls == [1] and fetched == ["openaq:1", "openaq:2", "openaq:3"]
+    # повторный запуск ничего не качает заново
+    assert pipeline.backfill(settings, conn, districts, 30) is True
+    assert fetched == ["openaq:1", "openaq:2", "openaq:3"]

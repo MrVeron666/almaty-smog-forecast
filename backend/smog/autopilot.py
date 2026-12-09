@@ -10,6 +10,7 @@
     demo  раз в 6 часов заново генерирует симуляцию, чтобы даты на сайте были свежими.
 """
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -19,6 +20,7 @@ from smog.config import ALMATY_TZ, HOUR, Settings, floor_hour, now_ts
 log = logging.getLogger("smog")
 
 BOOTSTRAP_DAYS = 400  # прошлая зима целиком: без неё модель не видела настоящего смога
+BOOTSTRAP_BUDGET_S = 30 * 60  # история качается порциями: после каждой база сохраняется, а workflow сразу запускает следующую
 DEMO_DAYS = 400
 DEMO_REFRESH = 6 * HOUR
 RETRAIN_EVERY = 7 * 86400
@@ -32,6 +34,7 @@ PUBLISHING_STEPS = {"demo", "forecast"}
 @dataclass
 class TickResult:
     steps: list[str] = field(default_factory=list)
+    more: bool = False  # история скачана не вся — следующий такт стоит запустить сразу
 
     @property
     def changed(self) -> bool:
@@ -67,12 +70,16 @@ def _tick_live(settings: Settings, now: int) -> TickResult:
     conn, districts = pipeline.context(settings)
     result = TickResult()
     try:
-        # Первый запуск: история и обучение. Отметки ставятся по шагам — если
-        # GitHub оборвёт долгий запуск, следующий продолжит, а не начнёт заново.
+        # Первый запуск: история и обучение. История качается порциями по ~100 минут:
+        # каждая часть отмечается в базе, и следующий такт продолжает с того же места.
         if db.get_meta(conn, "bootstrap_done") is None:
-            pipeline.backfill(settings, conn, districts, BOOTSTRAP_DAYS, sensor_community_archive=True)
-            db.set_meta(conn, "bootstrap_done", str(now))
+            finished = pipeline.backfill(settings, conn, districts, BOOTSTRAP_DAYS, sensor_community_archive=True,
+                                         deadline=time.monotonic() + BOOTSTRAP_BUDGET_S)
             result.steps.append("backfill")
+            if not finished:
+                result.more = True
+                return result
+            db.set_meta(conn, "bootstrap_done", str(now))
         if not _has_model(settings):
             pipeline.train_model(settings, conn, districts)
             db.set_meta(conn, "last_train", str(now))

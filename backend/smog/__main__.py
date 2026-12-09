@@ -60,7 +60,9 @@ def main() -> None:
         result = run_tick(settings)
         if args.github_output and os.getenv("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                out.write(f"changed={'true' if result.changed else 'false'}\nsteps={','.join(result.steps)}\n")
+                out.write(f"changed={'true' if result.changed else 'false'}\n"
+                          f"more={'true' if result.more else 'false'}\n"
+                          f"steps={','.join(result.steps)}\n")
         return
     if args.command == "export":
         from smog.export import export_site

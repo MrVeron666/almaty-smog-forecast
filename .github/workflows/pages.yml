@@ -7,6 +7,10 @@
 #
 # Режим задаётся переменной репозитория SMOG_MODE (demo по умолчанию, live — реальные данные),
 # ключ OpenAQ — секретом OPENAQ_API_KEY. Подробности — в README, раздел «Онлайн-версия».
+#
+# Встроенное расписание GitHub для частых cron-задач ненадёжно: запуски опаздывают и пропадают.
+# Поэтому такты может запускать и внешний планировщик (например, cron-job.org) через
+# workflow_dispatch с source=cron — такой запуск ведёт себя как плановый.
 name: Сайт и прогноз
 
 on:
@@ -15,6 +19,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      source:
+        description: "cron — плановый такт от внешнего планировщика; manual — запуск вручную (сайт публикуется всегда)"
+        type: string
+        default: manual
 
 concurrency:
   group: pipeline # такты по очереди: база одна на всех
@@ -26,6 +35,7 @@ env:
   SMOG_STATE_DIR: ${{ github.workspace }}/state
   SMOG_SCHEDULER: "0"
   SMOG_USER_AGENT: almaty-smog-forecast (+https://github.com/${{ github.repository }})
+  TIMED: ${{ github.event_name == 'schedule' || inputs.source == 'cron' }} # плановый такт, а не push или ручной запуск
 
 jobs:
   plan:
@@ -41,7 +51,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           run=true
-          if [ "$SMOG_MODE" = "demo" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "$SMOG_MODE" = "demo" ] && [ "$TIMED" = "true" ]; then
             updated=$(gh api "repos/${{ github.repository }}/releases/tags/$STATE_TAG" \
               --jq '.assets[] | select(.name == "state.tar.gz") | .updated_at' 2>/dev/null || true)
             if [ -n "$updated" ] && [ $(( $(date +%s) - $(date -d "$updated" +%s) )) -lt 14400 ]; then
@@ -88,6 +98,9 @@ jobs:
       - name: Такт конвейера
         id: tick
         working-directory: backend
+        # свой лимит у шага, а не только у задачи: если не уложимся, шаг упадёт,
+        # но следующий шаг всё равно сохранит то, что успели скачать
+        timeout-minutes: 300
         run: python -m smog tick --github-output
 
       - name: Сохранить базу и модели
@@ -102,11 +115,20 @@ jobs:
           fi
           gh release upload "$STATE_TAG" "$RUNNER_TEMP/state.tar.gz" --clobber
 
+      - name: Продолжить загрузку истории
+        # первый запуск в режиме live качает историю порциями по полчаса; следующая порция —
+        # сразу новым запуском (он встанет в очередь за этим и подхватит сохранённую базу)
+        if: steps.tick.outputs.more == 'true'
+        run: gh workflow run pages.yml --ref "${{ github.ref_name }}" -f source=cron
+
       - name: Решить, публиковать ли сайт
         id: decide
         run: |
-          # по расписанию — только если вышел новый прогноз; после push и ручного запуска — всегда
-          if [ "${{ steps.tick.outputs.changed }}" = "true" ] || [ "${{ github.event_name }}" != "schedule" ]; then
+          # пока история качается, прогноза ещё нет — публиковать нечего, на сайте остаётся прежняя версия;
+          # плановый такт — только если вышел новый прогноз; после push и ручного запуска — всегда
+          if [ "${{ steps.tick.outputs.more }}" = "true" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ steps.tick.outputs.changed }}" = "true" ] || [ "$TIMED" != "true" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -141,7 +163,7 @@ jobs:
       - name: Продлить расписание
         # GitHub отключает расписание в публичном репозитории после 60 дней без коммитов.
         # Раз в сутки подтверждаем, что workflow включён, — это сбрасывает счётчик.
-        if: ${{ github.event_name == 'schedule' }}
+        if: env.TIMED == 'true'
         run: |
           if [ "$(date -u +%H)" = "00" ] && [ "$(date -u +%M)" -lt 20 ]; then
             gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable"
